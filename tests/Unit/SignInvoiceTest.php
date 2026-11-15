@@ -3,9 +3,11 @@
 
 namespace Salla\ZATCA\Test\Unit;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use phpseclib3\File\X509;
 use Salla\ZATCA\Helpers\Certificate;
+use Salla\ZATCA\Helpers\UXML;
 use Salla\ZATCA\Models\InvoiceSign;
 
 class SignInvoiceTest extends \PHPUnit\Framework\TestCase
@@ -55,4 +57,97 @@ class SignInvoiceTest extends \PHPUnit\Framework\TestCase
         // $this->assertStringContainsString($certificate->getCertificateSignature(),base64_decode($signInfo->getQRCode()));
     }
 
+    public static function hashFixtures(): array
+    {
+        $xml = file_get_contents(__DIR__ . '/files/simplified_invoice.xml');
+        $signed = (new InvoiceSign($xml, new Certificate(self::CERTIFICATE, self::PRIVATE_KEY)))->sign()->getInvoice();
+
+        return ['unsigned' => [$xml], 'signed' => [$signed]];
+    }
+
+    #[Test]
+    #[DataProvider('hashFixtures')]
+    public function getXmlHashDoesNotMutateTheOriginal(string $xml)
+    {
+        $uxml = UXML::fromString($xml);
+        $before = $uxml->element()->ownerDocument->saveXML();
+        $count = fn () => $uxml->element()->getElementsByTagNameNS('*', '*')->length;
+        $nodes = $count();
+
+        $hash = $uxml->getXmlHash();
+
+        $this->assertSame($before, $uxml->element()->ownerDocument->saveXML());
+        $this->assertSame($nodes, $count());
+        $this->assertSame($hash, $uxml->getXmlHash());
+        $this->assertSame($hash, $uxml->getXmlHash());
+        $this->assertSame($before, $uxml->element()->ownerDocument->saveXML());
+        $this->assertSame($nodes, $count());
+    }
+
+    #[Test]
+    public function signedInvoiceKeepsSignatureNodesAfterHashing()
+    {
+        $uxml = UXML::fromString(self::hashFixtures()['signed'][0]);
+        $uxml->getXmlHash();
+
+        $this->assertNotNull($uxml->get('ext:UBLExtensions'));
+        $this->assertNotNull($uxml->get('cac:Signature'));
+        $this->assertNotNull($uxml->get('cac:AdditionalDocumentReference/cbc:ID[. = "QR"]'));
+    }
+
+    #[Test]
+    public function xmlHashMatchesSignHash()
+    {
+        $xml = file_get_contents(__DIR__ . '/files/simplified_invoice.xml');
+        $expected = (new InvoiceSign($xml, new Certificate(self::CERTIFICATE, self::PRIVATE_KEY)))->sign()->getHash();
+
+        $uxml = UXML::fromString($xml);
+        $this->assertSame($expected, $uxml->getXmlHash());
+    }
+
+    private function signWith(?string $note): \Salla\ZATCA\Models\Invoice
+    {
+        $xml = file_get_contents(__DIR__ . '/files/simplified_invoice.xml');
+        if ($note !== null) {
+            $xml = preg_replace('/<cbc:ID>118<\/cbc:ID>/', '<cbc:ID>118</cbc:ID>' . "\n    " . '<cbc:Note>' . $note . '</cbc:Note>', $xml, 1);
+        }
+
+        return (new InvoiceSign($xml, new Certificate(self::CERTIFICATE, self::PRIVATE_KEY)))->sign();
+    }
+
+    private function recomputeHash(string $signedXml): string
+    {
+        $dom = \Salla\ZATCA\Helpers\UXML::fromString($signedXml);
+        $dom->removeByXpath('ext:UBLExtensions');
+        $dom->removeByXpath('cac:Signature');
+        $dom->removeParentByXpath('cac:AdditionalDocumentReference/cbc:ID[. = "QR"]');
+
+        return base64_encode(hash('sha256', $dom->element()->C14N(false, false), true));
+    }
+
+    #[Test]
+    public function baselineHashMatchesReturnedXml()
+    {
+        $signed = $this->signWith(null);
+
+        $this->assertSame($signed->getHash(), $this->recomputeHash($signed->getInvoice()));
+    }
+
+    public static function notesWithBlankLines(): array
+    {
+        return [
+            'text with blank lines' => ["line1\n\nline2\n  \nline3"],
+            'whitespace only'       => ["\n\n  \n"],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('notesWithBlankLines')]
+    public function blankLineInTextNodeIsPreservedAndHashMatches(string $note)
+    {
+        $signed = $this->signWith($note);
+
+        $this->assertStringContainsString("<cbc:Note>{$note}</cbc:Note>", $signed->getInvoice());
+        $this->assertSame($signed->getHash(), $this->recomputeHash($signed->getInvoice()));
+    }
 }
