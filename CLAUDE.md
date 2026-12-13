@@ -8,7 +8,6 @@ signing of UBL 2.1 invoices with the QR code embedded. It does **not** build the
 ## Stack
 - PHP >= 8.0 · `ext-mbstring` · `ext-dom` · `ext-openssl` with EC support (used at runtime by `GenerateCSR`)
 - `phpseclib/phpseclib ~3.0` — EC keys, ECDSA signing, X.509 parsing
-- `robrichards/xmlseclibs ^3.1` — XML digital-signature helpers
 - `josemmo/uxml ^0.1.4` — UBL XML DOM/XPath manipulation
 - `chillerlan/php-qrcode ^5.0` — QR image rendering (v5 since release 4.0.0)
 - `phpunit/phpunit ~8.0` (dev) · no Laravel, no framework coupling
