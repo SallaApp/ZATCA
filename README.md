@@ -41,6 +41,11 @@ Phase 2, include mandates integration of a taxpayer's system with the ZATCA, alo
 
 You need to onboard the merchant via the ZATCA APIs to had the authority to signing the invoice on behalf of the merchant.
 
+`setUID()` requires exactly 15 digits, starting and ending with `3`. if the 11th digit is `1`,
+`setOrganizationalUnitName()` must use the vat group member's 10-digit tin. for other uids, the
+organizational unit can be a branch name. call the two setters in either order. invalid values
+raise `CSRValidationException`, and the vat group check runs once both values are set.
+
 ````php
 use Salla\ZATCA\GenerateCSR;
 use Salla\ZATCA\Models\CSRRequest;
