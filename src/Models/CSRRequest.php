@@ -102,9 +102,7 @@ class CSRRequest
 
     public function setOrganizationalUnitName(string $organizationalUnitName): self
     {
-        if (strpos($this->getUID(), '1', 10) == 1 && strlen($organizationalUnitName) != 10) {
-            throw new CSRValidationException('The Organization Unit Name Must Match this (If 11th digit of Organization Identifier(UID) = 1 then needs to be 10 digit number)', 422);
-        }
+        $this->validateVatGroupTin($this->UID, $organizationalUnitName);
 
         $this->organizationalUnitName = $organizationalUnitName;
         return $this;
@@ -124,12 +122,32 @@ class CSRRequest
 
     public function setUID(string $UID): self
     {
-        if (strlen($UID) !== 15 || substr($UID, 0, 1) != '3' || substr($UID, -1, 1) != '3') {
-            throw new CSRValidationException('The Organization Identifier must be 15 digits, starting andending with 3 ', 422);
+        if (preg_match('/\A3[0-9]{13}3\z/', $UID) !== 1) {
+            throw new CSRValidationException(
+                'The Organization Identifier must be 15 digits, starting andending with 3 ',
+                422
+            );
         }
+
+        $this->validateVatGroupTin($UID, $this->organizationalUnitName);
 
         $this->UID = $UID;
         return $this;
+    }
+
+    private function validateVatGroupTin(?string $uid, ?string $organizationalUnitName): void
+    {
+        if (
+            $organizationalUnitName !== null
+            && ($uid[10] ?? null) === '1'
+            && preg_match('/\A[0-9]{10}\z/', $organizationalUnitName) !== 1
+        ) {
+            throw new CSRValidationException(
+                'The Organization Unit Name Must Match this (If 11th digit of Organization Identifier(UID) = 1 '
+                . 'then needs to be 10 digit number)',
+                422
+            );
+        }
     }
 
 
